@@ -127,22 +127,24 @@ final class WebhookVerifier
     }
 
     /**
-     * Verifies the X-Webhook-Signature header (HMAC-SHA256 over "timestamp.deliveryId.id:body").
-     * A delivery id containing "." or a webhook id containing ":" is rejected, so the signed
-     * string cannot be split into different fields.
+     * Verifies the X-Webhook-Signature header: HMAC-SHA256 over "timestamp.deliveryId.webhookId.event:body",
+     * where $event is the X-Webhook-Name value (e.g. "order.create"). An empty event name, a delivery id
+     * or webhook id containing ".", and a webhook id or event name containing ":" are rejected, so the
+     * signed string cannot be split into different fields.
      */
     public function verifySignature(
         string $webhookId,
+        string $event,
         string $shopHash,
         string $rawBody,
         string $signature,
         string $timestamp,
         string $deliveryId
     ): bool {
-        if ($webhookId === '' || $deliveryId === '' || !preg_match('/^\d{1,12}\z/', $timestamp)) {
+        if ($webhookId === '' || $event === '' || $deliveryId === '' || !preg_match('/^\d{1,12}\z/', $timestamp)) {
             return false;
         }
-        if (strpos($deliveryId, '.') !== false || strpos($webhookId, ':') !== false) {
+        if (strpos($deliveryId, '.') !== false || strpbrk($webhookId, '.:') !== false || strpos($event, ':') !== false) {
             return false;
         }
         if (strncmp($signature, self::SIGNATURE_PREFIX, strlen(self::SIGNATURE_PREFIX)) !== 0) {
@@ -159,7 +161,8 @@ final class WebhookVerifier
         if (abs($now - (int) $timestamp) > $this->tolerance) {
             return false;
         }
-        $expected = self::SIGNATURE_PREFIX . hash_hmac('sha256', $timestamp . '.' . $deliveryId . '.' . $webhookId . ':' . $rawBody, $secret);
+        $signed = $timestamp . '.' . $deliveryId . '.' . $webhookId . '.' . $event . ':' . $rawBody;
+        $expected = self::SIGNATURE_PREFIX . hash_hmac('sha256', $signed, $secret);
         if (!hash_equals($expected, $signature)) {
             return false;
         }
@@ -171,7 +174,8 @@ final class WebhookVerifier
 
     /**
      * Verifies a delivery from a header map (names are case-insensitive). A present
-     * X-Webhook-Signature is always verified on its own, without falling back to SHA1.
+     * X-Webhook-Signature is always verified on its own, without falling back to SHA1,
+     * and requires a non-empty X-Webhook-Name.
      *
      * @param array<string, string|string[]> $headers
      */
@@ -186,6 +190,7 @@ final class WebhookVerifier
         if (($map['x-webhook-signature'] ?? '') !== '') {
             return $this->verifySignature(
                 $webhookId,
+                $map['x-webhook-name'] ?? '',
                 $shopHash,
                 $rawBody,
                 $map['x-webhook-signature'],
@@ -204,6 +209,7 @@ final class WebhookVerifier
         $headers = [];
         $keys = [
             'HTTP_X_WEBHOOK_ID' => 'X-Webhook-Id',
+            'HTTP_X_WEBHOOK_NAME' => 'X-Webhook-Name',
             'HTTP_X_SHOP_LICENSE' => 'X-Shop-License',
             'HTTP_X_WEBHOOK_SHA1' => 'X-Webhook-SHA1',
             'HTTP_X_WEBHOOK_SIGNATURE' => 'X-Webhook-Signature',
@@ -219,7 +225,16 @@ final class WebhookVerifier
     public function verifyFromPsr7(RequestInterface $request): bool
     {
         $headers = [];
-        foreach (['X-Webhook-Id', 'X-Shop-License', 'X-Webhook-SHA1', 'X-Webhook-Signature', 'X-Webhook-Timestamp', 'X-Webhook-Delivery-Id'] as $name) {
+        $names = [
+            'X-Webhook-Id',
+            'X-Webhook-Name',
+            'X-Shop-License',
+            'X-Webhook-SHA1',
+            'X-Webhook-Signature',
+            'X-Webhook-Timestamp',
+            'X-Webhook-Delivery-Id',
+        ];
+        foreach ($names as $name) {
             $headers[$name] = $request->getHeaderLine($name);
         }
         return $this->verifyHeaders($headers, (string) $request->getBody());

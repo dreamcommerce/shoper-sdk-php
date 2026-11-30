@@ -3,7 +3,7 @@
 ### Added
 
 - `WebhookVerifier::fromShopSecret()`, `verifySignature()`, `verifyHeaders()`, `withTolerance()`, `withoutLegacySha1()`, `withReplayGuard()`, `withShopGuard()`, `withClock()`.
-- Support for `X-Webhook-Signature` (HMAC-SHA256 with timestamp and delivery id).
+- Support for `X-Webhook-Signature` (HMAC-SHA256 over timestamp, delivery id, webhook id, event name from `X-Webhook-Name` and body).
 
 ### Security
 

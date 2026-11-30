@@ -22,7 +22,7 @@ final class WebhookVerifierTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach (['ID', 'SHA1', 'SIGNATURE', 'TIMESTAMP', 'DELIVERY_ID'] as $suffix) {
+        foreach (['ID', 'NAME', 'SHA1', 'SIGNATURE', 'TIMESTAMP', 'DELIVERY_ID'] as $suffix) {
             unset($_SERVER['HTTP_X_WEBHOOK_' . $suffix]);
         }
         unset($_SERVER['HTTP_X_SHOP_LICENSE']);
@@ -82,10 +82,17 @@ final class WebhookVerifierTest extends TestCase
 
     private const TS = '1763550000';
     private const DID = '0b6f0c8e-1111-4222-8333-444455556666';
+    private const EVENT = 'order.create';
 
-    private function sig(string $secret, string $id, string $body, string $ts = self::TS, string $did = self::DID): string
-    {
-        return 'sha256=' . hash_hmac('sha256', $ts . '.' . $did . '.' . $id . ':' . $body, $secret);
+    private function sig(
+        string $secret,
+        string $id,
+        string $body,
+        string $event = self::EVENT,
+        string $ts = self::TS,
+        string $did = self::DID
+    ): string {
+        return 'sha256=' . hash_hmac('sha256', $ts . '.' . $did . '.' . $id . '.' . $event . ':' . $body, $secret);
     }
 
     private function clocked(WebhookVerifier $v, int $now = 1763550000): WebhookVerifier
@@ -93,12 +100,12 @@ final class WebhookVerifierTest extends TestCase
         return $v->withClock(static fn (): int => $now);
     }
 
-    public function test_attack_from_report_wrong_app_secret_or_hash_only_is_rejected(): void
+    public function test_wrong_app_secret_or_hash_only_is_rejected(): void
     {
         $v = new WebhookVerifier('appsec', 'whsec');
-        $attacker = new WebhookVerifier('guess', 'whsec');
+        $other = new WebhookVerifier('guess', 'whsec');
         $body = '{"event":"test"}';
-        self::assertFalse($v->verify('evt-1', 'shop-1', $body, sha1('evt-1:' . $attacker->deriveShopSecret('shop-1') . ':' . $body)));
+        self::assertFalse($v->verify('evt-1', 'shop-1', $body, sha1('evt-1:' . $other->deriveShopSecret('shop-1') . ':' . $body)));
         self::assertFalse($v->verify('evt-1', 'shop-1', $body, sha1('evt-1:shop-1:' . $body)));
         self::assertTrue($v->verify('evt-1', 'shop-1', $body, sha1('evt-1:' . $v->deriveShopSecret('shop-1') . ':' . $body)));
     }
@@ -134,9 +141,9 @@ final class WebhookVerifierTest extends TestCase
         $body = '{"a":1}';
         $d = $this->clocked(new WebhookVerifier('appsec', 'whsec'));
         $secret = $d->deriveShopSecret('shop-1');
-        self::assertTrue($d->verifySignature('1591', 'shop-1', $body, $this->sig($secret, '1591', $body), self::TS, self::DID));
+        self::assertTrue($d->verifySignature('1591', self::EVENT, 'shop-1', $body, $this->sig($secret, '1591', $body), self::TS, self::DID));
         $r = $this->clocked(WebhookVerifier::fromShopSecret('raw'));
-        self::assertTrue($r->verifySignature('1591', 'shop-1', $body, $this->sig('raw', '1591', $body), self::TS, self::DID));
+        self::assertTrue($r->verifySignature('1591', self::EVENT, 'shop-1', $body, $this->sig('raw', '1591', $body), self::TS, self::DID));
     }
 
     public function test_verifySignature_tolerance_window(): void
@@ -144,10 +151,12 @@ final class WebhookVerifierTest extends TestCase
         $body = '{"a":1}';
         $base = WebhookVerifier::fromShopSecret('raw');
         $sig = $this->sig('raw', '1591', $body);
-        self::assertFalse($this->clocked($base, 1763550301)->verifySignature('1591', 's', $body, $sig, self::TS, self::DID));
-        self::assertTrue($this->clocked($base, 1763550300)->verifySignature('1591', 's', $body, $sig, self::TS, self::DID));
-        self::assertTrue($this->clocked($base->withTolerance(600), 1763550301)->verifySignature('1591', 's', $body, $sig, self::TS, self::DID));
-        self::assertFalse($this->clocked($base, 1763549699)->verifySignature('1591', 's', $body, $sig, self::TS, self::DID));
+        self::assertFalse($this->clocked($base, 1763550301)->verifySignature('1591', self::EVENT, 's', $body, $sig, self::TS, self::DID));
+        self::assertTrue($this->clocked($base, 1763550300)->verifySignature('1591', self::EVENT, 's', $body, $sig, self::TS, self::DID));
+        self::assertTrue(
+            $this->clocked($base->withTolerance(600), 1763550301)->verifySignature('1591', self::EVENT, 's', $body, $sig, self::TS, self::DID)
+        );
+        self::assertFalse($this->clocked($base, 1763549699)->verifySignature('1591', self::EVENT, 's', $body, $sig, self::TS, self::DID));
     }
 
     public function test_verifySignature_rejects_malformed_and_tampered(): void
@@ -155,15 +164,27 @@ final class WebhookVerifierTest extends TestCase
         $body = '{"a":1}';
         $v = $this->clocked(WebhookVerifier::fromShopSecret('raw'));
         $sig = $this->sig('raw', '1591', $body);
-        self::assertFalse($v->verifySignature('1591', 's', $body, $sig, 'abc', self::DID));
-        self::assertFalse($v->verifySignature('1591', 's', $body, $sig, '', self::DID));
-        self::assertFalse($v->verifySignature('1591', 's', $body, $sig, self::TS, ''));
-        self::assertFalse($v->verifySignature('1591', 's', $body, substr($sig, 7), self::TS, self::DID));
-        self::assertFalse($v->verifySignature('1591', 's', $body, $sig, '1763550001', self::DID));
-        self::assertFalse($v->verifySignature('1591', 's', $body, $sig, self::TS, 'other-id'));
-        self::assertFalse($v->verifySignature('1592', 's', $body, $sig, self::TS, self::DID));
+        self::assertFalse($v->verifySignature('1591', self::EVENT, 's', $body, $sig, 'abc', self::DID));
+        self::assertFalse($v->verifySignature('1591', self::EVENT, 's', $body, $sig, '', self::DID));
+        self::assertFalse($v->verifySignature('1591', self::EVENT, 's', $body, $sig, self::TS, ''));
+        self::assertFalse($v->verifySignature('1591', self::EVENT, 's', $body, substr($sig, 7), self::TS, self::DID));
+        self::assertFalse($v->verifySignature('1591', self::EVENT, 's', $body, $sig, '1763550001', self::DID));
+        self::assertFalse($v->verifySignature('1591', self::EVENT, 's', $body, $sig, self::TS, 'other-id'));
+        self::assertFalse($v->verifySignature('1592', self::EVENT, 's', $body, $sig, self::TS, self::DID));
         $newlineTs = self::TS . "\n";
-        self::assertFalse($v->verifySignature('1591', 's', $body, $this->sig('raw', '1591', $body, $newlineTs), $newlineTs, self::DID));
+        $newlineSig = $this->sig('raw', '1591', $body, self::EVENT, $newlineTs);
+        self::assertFalse($v->verifySignature('1591', self::EVENT, 's', $body, $newlineSig, $newlineTs, self::DID));
+    }
+
+    public function test_verifySignature_covers_event_name(): void
+    {
+        $body = '{"a":1}';
+        $v = $this->clocked(WebhookVerifier::fromShopSecret('raw'));
+        $sig = $this->sig('raw', '1591', $body, 'order.edit');
+        self::assertTrue($v->verifySignature('1591', 'order.edit', 's', $body, $sig, self::TS, self::DID));
+        self::assertFalse($v->verifySignature('1591', 'order.delete', 's', $body, $sig, self::TS, self::DID));
+        self::assertFalse($v->verifySignature('1591', '', 's', $body, $sig, self::TS, self::DID));
+        self::assertFalse($v->verifySignature('1591', '', 's', $body, $this->sig('raw', '1591', $body, ''), self::TS, self::DID));
     }
 
     public function test_verifySignature_rejects_fields_split_differently(): void
@@ -171,9 +192,11 @@ final class WebhookVerifierTest extends TestCase
         $body = '{"p":"1.5","q":2}';
         $v = $this->clocked(WebhookVerifier::fromShopSecret('raw'));
         $sig = $this->sig('raw', '1591', $body);
-        self::assertTrue($v->verifySignature('1591', 's', $body, $sig, self::TS, self::DID));
-        self::assertFalse($v->verifySignature('1591:{"p"', 's', '"1.5","q":2}', $sig, self::TS, self::DID));
-        self::assertFalse($v->verifySignature('5","q"', 's', '2}', $sig, self::TS, self::DID . '.1591:{"p":"1'));
+        self::assertTrue($v->verifySignature('1591', 'order.create', 's', $body, $sig, self::TS, self::DID));
+        self::assertFalse($v->verifySignature('1591', 'order.create:{"p"', 's', '"1.5","q":2}', $sig, self::TS, self::DID));
+        self::assertFalse($v->verifySignature('1591.order', 'create', 's', $body, $sig, self::TS, self::DID));
+        self::assertFalse($v->verifySignature('order', 'create', 's', $body, $sig, self::TS, self::DID . '.1591'));
+        self::assertFalse($v->verifySignature('15:91', self::EVENT, 's', $body, $this->sig('raw', '15:91', $body), self::TS, self::DID));
     }
 
     public function test_signature_matches_shop_reference_vector(): void
@@ -181,12 +204,14 @@ final class WebhookVerifierTest extends TestCase
         $v = WebhookVerifier::fromShopSecret('abc')->withClock(static fn (): int => 1763550000);
         $headers = [
             'X-Webhook-Id' => '1591',
+            'X-Webhook-Name' => 'order.create',
             'X-Webhook-Timestamp' => '1763550000',
             'X-Webhook-Delivery-Id' => '0b6f2d4e-1a3c-4b5d-8e7f-9a0b1c2d3e4f',
-            'X-Webhook-Signature' => 'sha256=5d9fbec9f7dae6f988436693004310edc65b3b9fdb3da380a49498a1233b8b84',
+            'X-Webhook-Signature' => 'sha256=85155c5848996a954b33f2b36083150ea26623fd90908aeb3cc9db0773871300',
             'X-Webhook-SHA1' => 'fb906a42c30971ecdfd1b4564046317e22fe739e',
         ];
         self::assertTrue($v->verifyHeaders($headers, '{"a":1}'));
+        self::assertFalse($v->verifyHeaders(['X-Webhook-Name' => 'order.delete'] + $headers, '{"a":1}'));
         self::assertTrue($v->verify('1591', '', '{"a":1}', $headers['X-Webhook-SHA1']));
     }
 
@@ -204,14 +229,14 @@ final class WebhookVerifierTest extends TestCase
             }
         );
         $sig = $this->sig('raw', '1591', $body);
-        self::assertTrue($v->verifySignature('1591', 's', $body, $sig, self::TS, self::DID));
-        self::assertFalse($v->verifySignature('1591', 's', $body, $sig, self::TS, self::DID));
+        self::assertTrue($v->verifySignature('1591', self::EVENT, 's', $body, $sig, self::TS, self::DID));
+        self::assertFalse($v->verifySignature('1591', self::EVENT, 's', $body, $sig, self::TS, self::DID));
         $calls = 0;
         $v2 = $this->clocked(WebhookVerifier::fromShopSecret('raw'))->withReplayGuard(static function () use (&$calls): bool {
             $calls++;
             return true;
         });
-        self::assertFalse($v2->verifySignature('1591', 's', $body, 'sha256=' . str_repeat('0', 64), self::TS, self::DID));
+        self::assertFalse($v2->verifySignature('1591', self::EVENT, 's', $body, 'sha256=' . str_repeat('0', 64), self::TS, self::DID));
         self::assertSame(0, $calls);
     }
 
@@ -221,7 +246,7 @@ final class WebhookVerifierTest extends TestCase
         $v = $this->clocked(new WebhookVerifier('appsec', 'whsec'))->withShopGuard(static fn (string $h): bool => $h === 'shop-1');
         foreach (['shop-1' => true, 'shop-2' => false] as $shop => $expected) {
             $secret = $v->deriveShopSecret($shop);
-            self::assertSame($expected, $v->verifySignature('1', $shop, $body, $this->sig($secret, '1', $body), self::TS, self::DID));
+            self::assertSame($expected, $v->verifySignature('1', self::EVENT, $shop, $body, $this->sig($secret, '1', $body), self::TS, self::DID));
             self::assertSame($expected, $v->verify('1', $shop, $body, sha1('1:' . $secret . ':' . $body)));
         }
     }
@@ -233,8 +258,10 @@ final class WebhookVerifierTest extends TestCase
         $good = $this->sig('raw', '1591', $body);
         $sha1 = sha1('1591:raw:' . $body);
         $base = ['x-webhook-id' => '1591', 'X-Shop-License' => 's', 'X-WEBHOOK-TIMESTAMP' => self::TS, 'X-Webhook-Delivery-Id' => self::DID];
-        self::assertTrue($v->verifyHeaders($base + ['X-Webhook-Signature' => $good, 'X-Webhook-SHA1' => 'bad'], $body));
-        self::assertFalse($v->verifyHeaders($base + ['X-Webhook-Signature' => 'sha256=bad', 'X-Webhook-SHA1' => $sha1], $body));
+        self::assertTrue($v->verifyHeaders($base + ['x-webhook-name' => self::EVENT, 'X-Webhook-Signature' => $good, 'X-Webhook-SHA1' => 'bad'], $body));
+        self::assertFalse($v->verifyHeaders($base + ['X-Webhook-Name' => self::EVENT, 'X-Webhook-Signature' => 'sha256=bad', 'X-Webhook-SHA1' => $sha1], $body));
+        self::assertFalse($v->verifyHeaders($base + ['X-Webhook-Signature' => $good, 'X-Webhook-SHA1' => $sha1], $body));
+        self::assertFalse($v->verifyHeaders($base + ['X-Webhook-Name' => '', 'X-Webhook-Signature' => $good, 'X-Webhook-SHA1' => $sha1], $body));
         $legacy = ['X-Webhook-Id' => '1591', 'X-Shop-License' => 's', 'X-Webhook-SHA1' => $sha1];
         self::assertTrue($v->verifyHeaders($legacy, $body));
         self::assertFalse($v->withoutLegacySha1()->verifyHeaders($legacy, $body));
@@ -246,12 +273,18 @@ final class WebhookVerifierTest extends TestCase
         $body = '{"a":1}';
         $v = $this->clocked(WebhookVerifier::fromShopSecret('raw'));
         $_SERVER['HTTP_X_WEBHOOK_ID'] = '1591';
+        $_SERVER['HTTP_X_WEBHOOK_NAME'] = self::EVENT;
         $_SERVER['HTTP_X_SHOP_LICENSE'] = 's';
         $_SERVER['HTTP_X_WEBHOOK_SHA1'] = 'bad';
         $_SERVER['HTTP_X_WEBHOOK_SIGNATURE'] = $this->sig('raw', '1591', $body);
         $_SERVER['HTTP_X_WEBHOOK_TIMESTAMP'] = self::TS;
         $_SERVER['HTTP_X_WEBHOOK_DELIVERY_ID'] = self::DID;
         self::assertTrue($v->verifyFromGlobals($body));
+        $_SERVER['HTTP_X_WEBHOOK_NAME'] = 'order.delete';
+        self::assertFalse($v->verifyFromGlobals($body));
+        unset($_SERVER['HTTP_X_WEBHOOK_NAME']);
+        self::assertFalse($v->verifyFromGlobals($body));
+        $_SERVER['HTTP_X_WEBHOOK_NAME'] = self::EVENT;
         $_SERVER['HTTP_X_WEBHOOK_SIGNATURE'] = 'sha256=bad';
         $_SERVER['HTTP_X_WEBHOOK_SHA1'] = sha1('1591:raw:' . $body);
         self::assertFalse($v->verifyFromGlobals($body));
@@ -262,12 +295,14 @@ final class WebhookVerifierTest extends TestCase
             self::markTestSkipped('guzzle psr7 not installed');
         }
         $req = new \GuzzleHttp\Psr7\Request('POST', '/h', [
-            'X-Webhook-Id' => '1591', 'X-Shop-License' => 's', 'X-Webhook-SHA1' => 'bad',
+            'X-Webhook-Id' => '1591', 'X-Webhook-Name' => self::EVENT, 'X-Shop-License' => 's', 'X-Webhook-SHA1' => 'bad',
             'X-Webhook-Signature' => $this->sig('raw', '1591', $body),
             'X-Webhook-Timestamp' => self::TS, 'X-Webhook-Delivery-Id' => self::DID,
         ], $body);
         self::assertTrue($v->verifyFromPsr7($req));
         self::assertFalse($v->verifyFromPsr7($req->withHeader('X-Webhook-Signature', 'sha256=bad')));
+        self::assertFalse($v->verifyFromPsr7($req->withHeader('X-Webhook-Name', 'order.delete')));
+        self::assertFalse($v->verifyFromPsr7($req->withoutHeader('X-Webhook-Name')));
     }
 
     public function test_withers_do_not_mutate_and_validate(): void
@@ -281,8 +316,9 @@ final class WebhookVerifierTest extends TestCase
         $v->withClock(static fn (): int => 1763550301);
         $legacy = ['X-Webhook-Id' => '1591', 'X-Shop-License' => 's', 'X-Webhook-SHA1' => sha1('1591:raw:' . $body)];
         self::assertTrue($v->verifyHeaders($legacy, $body));
-        self::assertTrue($v->verifySignature('1591', 's', $body, $this->sig('raw', '1591', $body), self::TS, self::DID));
-        self::assertFalse($this->clocked($v, 1763550301)->verifySignature('1591', 's', $body, $this->sig('raw', '1591', $body), self::TS, self::DID));
+        $sig = $this->sig('raw', '1591', $body);
+        self::assertTrue($v->verifySignature('1591', self::EVENT, 's', $body, $sig, self::TS, self::DID));
+        self::assertFalse($this->clocked($v, 1763550301)->verifySignature('1591', self::EVENT, 's', $body, $sig, self::TS, self::DID));
         $this->expectException(\InvalidArgumentException::class);
         $v->withTolerance(0);
     }

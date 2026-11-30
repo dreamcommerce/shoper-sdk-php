@@ -38,13 +38,13 @@ if (!$verifier->verifyFromGlobals($rawBody)) {
 }
 
 $payload = json_decode($rawBody, true);
-$event = $payload['event'] ?? '';
+$event = (string) ($_SERVER['HTTP_X_WEBHOOK_NAME'] ?? '');
 
 switch ($event) {
-    case 'order.created':
+    case 'order.create':
         // handle new order
         break;
-    case 'product.updated':
+    case 'product.edit':
         // handle product update
         break;
 }
