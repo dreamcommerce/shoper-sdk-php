@@ -43,10 +43,10 @@ foreach ($page->list as $p) {
 use Shoper\Sdk\Paginator;
 use Shoper\Sdk\Rest\Products\Requests\ListProductsRequest;
 
-$fetch = fn (array $params) => (function () use ($client, $params) {
+$fetch = function (array $params) use ($client): array {
     $r = $client->products()->list(new ListProductsRequest($params));
     return ['list' => $r->list ?? [], 'pages' => $r->pages ?? 1];
-})();
+};
 
 foreach (new Paginator($fetch, limit: 50) as $product) {
     // streams across all pages, transparent

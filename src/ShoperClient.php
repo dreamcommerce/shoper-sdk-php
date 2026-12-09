@@ -16,7 +16,7 @@ use Shoper\Sdk\Rest\RestClient;
  * Usage:
  *   $client = new ShoperClient('https://shop.example.com');
  *   $client->authenticateOAuth($clientId, $clientSecret, $code);
- *   $products = $client->products()->list(['limit' => 50, 'page' => 1]);
+ *   $products = $client->products()->list(new ListProductsRequest(['limit' => 50, 'page' => 1]));
  *
  * @method \Shoper\Sdk\Rest\Aboutpages\AboutpagesClient aboutpages()
  * @method \Shoper\Sdk\Rest\AdditionalFieldOptions\AdditionalFieldOptionsClient additionalFieldOptions()

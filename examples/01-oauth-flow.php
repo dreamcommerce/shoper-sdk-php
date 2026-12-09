@@ -33,7 +33,7 @@ echo "Got tokens: access_token=" . substr($tokens['access_token'], 0, 10) . "...
 
 // Step 4: Make API calls.
 $info = $client->restClient(); // use typed Fern REST client
-// $products = $client->products()->list(new ListProductsRequest(['limit' => 10]));
+// $products = $client->products()->list(new \Shoper\Sdk\Rest\Products\Requests\ListProductsRequest(['limit' => 10]));
 
 // Step 5: Refresh when expired.
 $newTokens = $client->refreshToken($clientId, $clientSecret, $tokens['refresh_token']);
