@@ -3,7 +3,7 @@
 Official PHP SDK for the [Shoper REST API](https://developers.shoper.pl/). Generated from OpenAPI 3.1 (Fern), with hand-written ergonomic helpers (`ShoperClient`, `OAuthManager`, `WebhookVerifier`, `Paginator`, `BulkRequestBuilder`, `RateLimitHandler`).
 
 - PHP 8.1+
-- PSR-18 HTTP client (any compliant implementation, e.g. Guzzle 7 — auto-discovered via `php-http/discovery` or injected via constructor)
+- Guzzle 7 (`guzzlehttp/guzzle`, installed with the SDK; used by `ShoperClient`, `OAuthManager` and `BulkRequestBuilder`)
 - 74 typed sub-clients covering the full REST surface
 
 ## Install
@@ -32,7 +32,7 @@ Both calls store the new access token on the client automatically. An existing t
 
 ### List products
 ```php
-$page = $client->products()->listProducts();   // typed ListProductsResponse, default page
+$page = $client->products()->list();   // typed ListProductsResponse, default page
 foreach ($page->list as $p) {
     echo $p->productId . ' ' . $p->translations['pl_PL']->name . "\n";
 }
@@ -43,7 +43,10 @@ foreach ($page->list as $p) {
 use Shoper\Sdk\Paginator;
 use Shoper\Sdk\Rest\Products\Requests\ListProductsRequest;
 
-$fetch = fn (array $params) => (array) $client->products()->listProducts(new ListProductsRequest($params));
+$fetch = fn (array $params) => (function () use ($client, $params) {
+    $r = $client->products()->list(new ListProductsRequest($params));
+    return ['list' => $r->list ?? [], 'pages' => $r->pages ?? 1];
+})();
 
 foreach (new Paginator($fetch, limit: 50) as $product) {
     // streams across all pages, transparent
