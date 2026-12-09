@@ -29,12 +29,17 @@ final class OAuthManager
 
     /**
      * Compares the state kept in the session with the one returned on the callback.
-     * Fail-closed: null or empty values never match. Call it before exchangeCodeForToken() or
-     * ShoperClient::authenticateOAuth(), and remove the state from the session afterwards so it is single-use.
+     * Fail-closed: anything other than two equal non-empty strings never matches, so raw values such as
+     * $_GET['state'] ?? null (also an array sent as ?state[]=x) can be passed directly. Call it before
+     * exchangeCodeForToken() or ShoperClient::authenticateOAuth(), and remove the state from the session
+     * afterwards so it is single-use.
+     *
+     * @param mixed $expected
+     * @param mixed $received
      */
-    public static function verifyState(?string $expected, ?string $received): bool
+    public static function verifyState(mixed $expected, mixed $received): bool
     {
-        if ($expected === null || $expected === '' || $received === null || $received === '') {
+        if (!is_string($expected) || $expected === '' || !is_string($received) || $received === '') {
             return false;
         }
         return hash_equals($expected, $received);

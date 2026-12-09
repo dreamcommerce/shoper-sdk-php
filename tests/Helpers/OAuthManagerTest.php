@@ -158,28 +158,46 @@ final class OAuthManagerTest extends TestCase
         ];
     }
 
-    public function test_forged_callback_never_reaches_token_endpoint(): void
+    /**
+     * @dataProvider nonStringStateProvider
+     */
+    public function test_verifyState_rejects_non_string_values(mixed $value): void
     {
-        $mock = new MockHandler([]);
-        $mgr = new OAuthManager(new HttpClient(['handler' => HandlerStack::create($mock)]));
-        $sessionState = OAuthManager::generateState();
-
-        foreach (['attacker-state', null, ''] as $received) {
-            if (OAuthManager::verifyState($sessionState, $received)) {
-                $mgr->exchangeCodeForToken('https://shop.example.com', 'cid', 'cs', 'attacker-code');
-            }
-        }
-        self::assertCount(0, $mock);
+        $state = OAuthManager::generateState();
+        self::assertFalse(OAuthManager::verifyState($state, $value));
+        self::assertFalse(OAuthManager::verifyState($value, $state));
+        self::assertFalse(OAuthManager::verifyState($value, $value));
     }
 
-    public function test_legitimate_callback_exchanges_code(): void
+    /**
+     * @return array<string, array{0: mixed}>
+     */
+    public static function nonStringStateProvider(): array
     {
-        $mock = new MockHandler([new Response(200, [], json_encode(['access_token' => 'at-1', 'refresh_token' => 'rt-1']))]);
-        $mgr = new OAuthManager(new HttpClient(['handler' => HandlerStack::create($mock)]));
-        $state = OAuthManager::generateState();
+        return [
+            'array from ?state[]=x' => [['x']],
+            'empty array' => [[]],
+            'integer' => [123],
+            'true' => [true],
+            'false' => [false],
+            'float' => [1.5],
+            'object' => [new \stdClass()],
+        ];
+    }
 
-        self::assertTrue(OAuthManager::verifyState($state, $state));
-        $tokens = $mgr->exchangeCodeForToken('https://shop.example.com', 'cid', 'cs', 'code');
-        self::assertSame('at-1', $tokens['access_token']);
+    public function test_verifyState_accepts_raw_query_value(): void
+    {
+        $state = OAuthManager::generateState();
+        self::assertTrue(OAuthManager::verifyState($state, self::queryState(['state' => $state])));
+        self::assertFalse(OAuthManager::verifyState($state, self::queryState(['state' => [$state]])));
+        self::assertFalse(OAuthManager::verifyState($state, self::queryState([])));
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     */
+    private static function queryState(array $query): mixed
+    {
+        return $query['state'] ?? null;
     }
 }

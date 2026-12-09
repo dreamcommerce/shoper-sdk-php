@@ -36,8 +36,7 @@ if (!isset($_GET['code'])) {
 
 $expectedState = $_SESSION['shoper_oauth_state'] ?? null;
 unset($_SESSION['shoper_oauth_state']);
-$receivedState = is_string($_GET['state'] ?? null) ? $_GET['state'] : null;
-if (!is_string($_GET['code']) || !OAuthManager::verifyState($expectedState, $receivedState)) {
+if (!is_string($_GET['code']) || !OAuthManager::verifyState($expectedState, $_GET['state'] ?? null)) {
     http_response_code(400);
     echo "Invalid OAuth state.\n";
     exit;
