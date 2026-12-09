@@ -79,6 +79,8 @@ final class WebhookVerifier
     /**
      * Registers a guard called as fn(string $deliveryId, int $timestamp): bool after a valid
      * signature; returning false means the delivery was already seen and is rejected.
+     * A legacy X-Webhook-SHA1 delivery carries no delivery id, so with a replay guard
+     * verifyHeaders() rejects it.
      */
     public function withReplayGuard(callable $guard): self
     {
@@ -175,7 +177,9 @@ final class WebhookVerifier
     /**
      * Verifies a delivery from a header map (names are case-insensitive). A present
      * X-Webhook-Signature is always verified on its own, without falling back to SHA1,
-     * and requires a non-empty X-Webhook-Name.
+     * and requires a non-empty X-Webhook-Name. Legacy X-Webhook-SHA1 is accepted only
+     * when the delivery has no X-Webhook-Timestamp or X-Webhook-Delivery-Id, no replay
+     * guard is registered and withoutLegacySha1() was not called.
      *
      * @param array<string, string|string[]> $headers
      */
@@ -198,7 +202,10 @@ final class WebhookVerifier
                 $map['x-webhook-delivery-id'] ?? ''
             );
         }
-        if (!$this->legacySha1) {
+        if (!$this->legacySha1 || $this->replayGuard !== null) {
+            return false;
+        }
+        if (($map['x-webhook-timestamp'] ?? '') !== '' || ($map['x-webhook-delivery-id'] ?? '') !== '') {
             return false;
         }
         return $this->verify($webhookId, $shopHash, $rawBody, $map['x-webhook-sha1'] ?? '');

@@ -268,6 +268,30 @@ final class WebhookVerifierTest extends TestCase
         self::assertTrue($v->verifyHeaders($legacy, $body));
     }
 
+    public function test_verifyHeaders_legacy_sha1_cannot_bypass_new_headers_or_replay_guard(): void
+    {
+        $body = '{"a":1}';
+        $v = $this->clocked(WebhookVerifier::fromShopSecret('raw'));
+        $legacy = ['X-Webhook-Id' => '1591', 'X-Shop-License' => 's', 'X-Webhook-SHA1' => sha1('1591:raw:' . $body)];
+        self::assertFalse($v->verifyHeaders($legacy + ['X-Webhook-Timestamp' => self::TS, 'X-Webhook-Delivery-Id' => self::DID], $body));
+        self::assertFalse($v->verifyHeaders($legacy + ['x-webhook-delivery-id' => self::DID], $body));
+        self::assertFalse($v->verifyHeaders($legacy + ['X-WEBHOOK-TIMESTAMP' => self::TS], $body));
+        self::assertTrue($v->verifyHeaders($legacy + ['X-Webhook-Signature' => '', 'X-Webhook-Timestamp' => '', 'X-Webhook-Delivery-Id' => ''], $body));
+        $calls = 0;
+        $guarded = $v->withReplayGuard(static function () use (&$calls): bool {
+            $calls++;
+            return true;
+        });
+        self::assertFalse($guarded->verifyHeaders($legacy, $body));
+        self::assertSame(0, $calls);
+        $_SERVER['HTTP_X_WEBHOOK_ID'] = '1591';
+        $_SERVER['HTTP_X_SHOP_LICENSE'] = 's';
+        $_SERVER['HTTP_X_WEBHOOK_SHA1'] = $legacy['X-Webhook-SHA1'];
+        self::assertTrue($v->verifyFromGlobals($body));
+        $_SERVER['HTTP_X_WEBHOOK_DELIVERY_ID'] = self::DID;
+        self::assertFalse($v->verifyFromGlobals($body));
+    }
+
     public function test_verifyFromGlobals_and_psr7_use_new_signature(): void
     {
         $body = '{"a":1}';

@@ -8,6 +8,7 @@
 ### Security
 
 - `WebhookVerifier` rejects empty signatures, webhook ids and key material instead of comparing against a value derived from them.
+- `verifyHeaders()`, `verifyFromGlobals()` and `verifyFromPsr7()` no longer fall back to `X-Webhook-SHA1` when `X-Webhook-Timestamp` or `X-Webhook-Delivery-Id` is present, or when a replay guard is registered, so removing the new headers cannot bypass the time window or the replay guard.
 
 ## [0.5.27] — 2026-10-22
 
