@@ -5,9 +5,11 @@
  * Deploy this as HTTP endpoint (e.g. /webhooks) in your app.
  * Configure Shoper AppStore webhook to POST here.
  *
- * withReplayGuard() rejects deliveries signed only with X-Webhook-SHA1, because they carry
- * no delivery id. Shops that do not send X-Webhook-Signature yet need a verifier without
- * withReplayGuard() (or with it only for deliveries that have X-Webhook-Delivery-Id).
+ * This handler accepts only X-Webhook-Signature (timestamp window, replay guard, event name
+ * covered by the signature). withoutLegacySha1() and withReplayGuard() both reject deliveries
+ * signed only with X-Webhook-SHA1, so a captured delivery cannot be downgraded to SHA1 by
+ * removing the new headers. Shops that do not send X-Webhook-Signature yet need a separate
+ * verifier without these two calls, and the event name of such deliveries is not signed.
  */
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -23,6 +25,7 @@ if (!is_dir($deliveryDir)) {
 }
 
 $verifier = (new WebhookVerifier((string) $appstoreSecret, (string) $webhookSecret))
+    ->withoutLegacySha1()
     ->withShopGuard(static fn (string $shopHash): bool => isset($installedShops[$shopHash]))
     ->withReplayGuard(static function (string $deliveryId, int $timestamp) use ($deliveryDir): bool {
         $marker = @fopen($deliveryDir . '/' . hash('sha256', $deliveryId), 'x');
