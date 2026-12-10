@@ -4,6 +4,10 @@
  *
  * Deploy this as HTTP endpoint (e.g. /webhooks) in your app.
  * Configure Shoper AppStore webhook to POST here.
+ *
+ * withReplayGuard() rejects deliveries signed only with X-Webhook-SHA1, because they carry
+ * no delivery id. Shops that do not send X-Webhook-Signature yet need a verifier without
+ * withReplayGuard() (or with it only for deliveries that have X-Webhook-Delivery-Id).
  */
 require __DIR__ . '/../vendor/autoload.php';
 

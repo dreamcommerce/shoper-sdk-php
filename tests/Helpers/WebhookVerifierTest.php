@@ -290,6 +290,14 @@ final class WebhookVerifierTest extends TestCase
         self::assertTrue($v->verifyFromGlobals($body));
         $_SERVER['HTTP_X_WEBHOOK_DELIVERY_ID'] = self::DID;
         self::assertFalse($v->verifyFromGlobals($body));
+
+        if (!class_exists(\GuzzleHttp\Psr7\Request::class)) {
+            self::markTestSkipped('guzzle psr7 not installed');
+        }
+        $req = new \GuzzleHttp\Psr7\Request('POST', '/h', $legacy, $body);
+        self::assertTrue($v->verifyFromPsr7($req));
+        self::assertFalse($v->verifyFromPsr7($req->withHeader('X-Webhook-Delivery-Id', self::DID)));
+        self::assertFalse($guarded->verifyFromPsr7($req));
     }
 
     public function test_verifyFromGlobals_and_psr7_use_new_signature(): void
